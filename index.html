@@ -1347,9 +1347,10 @@ function aggregateMonth(year, month) { // month: 1-12
     if (recs.length === 0) return null;
 
     let tankerLoads = 0, nominalTankerL = 0, rainL = 0, kwaL = 0;
-    let rainExcluded = 0, kwaExcluded = 0;
+    let rainExcluded = 0, kwaExcluded = 0, tankersMissing = 0;
     recs.forEach(r => {
         tankerLoads += r.tankers;
+        if (r.tankersMissing) tankersMissing++; // count not entered yet (counted as 0 until it is)
         nominalTankerL += r.nominalTankerL;
         if (r.isPoolWater) rainExcluded++; else rainL += r.rainwaterL;
         if (r.kwaFlag) kwaExcluded++; else if (r.kwaTotalL != null) kwaL += r.kwaTotalL;
@@ -1358,7 +1359,7 @@ function aggregateMonth(year, month) { // month: 1-12
     return {
         year, month, daysLogged: recs.length, daysInMonth,
         isPartial: recs.length < daysInMonth,
-        tankerLoads, nominalTankerL, rainL, kwaL, rainExcluded, kwaExcluded
+        tankerLoads, nominalTankerL, rainL, kwaL, rainExcluded, kwaExcluded, tankersMissing
     };
 }
 
@@ -1467,9 +1468,9 @@ function renderMonthInsight(y, m, agg, days) {
             ★ <strong>${monthLabel(y, m)} · <span class="nw">${fmt(total)} L</span></strong> <span class="nw">in ${agg.daysLogged}/${agg.daysInMonth} logged days</span>
             ${agg.isPartial ? '<span class="partial-badge">Partial month</span>' : ''}
             <ul class="insight-list">
-                <li><span class="nw"><span class="sw tanker"></span>Tanker ${pct(agg.nominalTankerL).toFixed(0)}%</span> · <span class="nw">${fmt(agg.nominalTankerL)} L (${agg.tankerLoads} loads)</span></li>
-                <li><span class="nw"><span class="sw kwa"></span>KWA ${pct(agg.kwaL).toFixed(0)}%</span> · <span class="nw">${fmt(agg.kwaL)} L</span></li>
-                <li><span class="nw"><span class="sw rain"></span>Rainwater ${pct(agg.rainL).toFixed(0)}%</span> · <span class="nw">${fmt(agg.rainL)} L</span></li>
+                <li><span class="nw"><span class="sw tanker"></span>Tanker${total > 0 ? ' ' + pct(agg.nominalTankerL).toFixed(0) + '%' : ''}</span> · <span class="nw">${fmt(agg.nominalTankerL)} L (${agg.tankerLoads} loads)</span>${agg.tankersMissing ? ` · <span class="nw">count not entered for ${agg.tankersMissing} day${agg.tankersMissing > 1 ? 's' : ''}</span>` : ''}</li>
+                <li><span class="nw"><span class="sw kwa"></span>KWA${total > 0 ? ' ' + pct(agg.kwaL).toFixed(0) + '%' : ''}</span> · <span class="nw">${fmt(agg.kwaL)} L</span></li>
+                <li><span class="nw"><span class="sw rain"></span>Rainwater${total > 0 ? ' ' + pct(agg.rainL).toFixed(0) + '%' : ''}</span> · <span class="nw">${fmt(agg.rainL)} L</span></li>
                 ${peak && peak.total > 0 ? `<li><span class="nw">▲ Heaviest supply day: ${monthLabel(y, m).split(' ')[0]} ${peak.day}</span> · <span class="nw">${fmt(peak.total)} L</span></li>` : ''}
             </ul>
         </div>
@@ -1549,7 +1550,7 @@ function renderMonthChart() {
     const series = months.map(({ y, m }) => {
         const a = aggregateMonth(y, m);
         return a
-            ? { y, m, logged: true, partial: a.isPartial, daysLogged: a.daysLogged, daysInMonth: a.daysInMonth, tankerLoads: a.tankerLoads, tankerL: a.nominalTankerL, kwaL: a.kwaL, rainL: a.rainL, total: a.nominalTankerL + a.kwaL + a.rainL }
+            ? { y, m, logged: true, partial: a.isPartial, daysLogged: a.daysLogged, daysInMonth: a.daysInMonth, tankerLoads: a.tankerLoads, tankersMissing: a.tankersMissing, tankerL: a.nominalTankerL, kwaL: a.kwaL, rainL: a.rainL, total: a.nominalTankerL + a.kwaL + a.rainL }
             : { y, m, logged: false, tankerL: 0, kwaL: 0, rainL: 0, total: 0 };
     });
     lastMonthSeries = {};
@@ -1602,6 +1603,11 @@ function buildPeriodChartSvg(series, showYear) {
             segs += `<rect x="${x.toFixed(1)}" y="${yCursor.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" style="fill:${seg.color};stroke:var(--c-seg-gap);stroke-width:0.75"><title>${monthLabel(s.y, s.m)} — ${seg.label}: ${fmt(seg.v)} L</title></rect>`;
         });
         const showLbl = i % stride === 0 || i === n - 1;
+        if (s.logged && s.total <= 0) {
+            const stubH = 12;
+            segs += `<rect x="${(x + 0.75).toFixed(1)}" y="${(marginT + plotH - stubH).toFixed(1)}" width="${Math.max(1, barW - 1.5).toFixed(1)}" height="${stubH}" rx="2" style="fill:none;stroke:var(--c-axis)" stroke-width="1.25" stroke-dasharray="3 3"><title>${monthLabel(s.y, s.m)} — ${s.daysLogged} day(s) logged, nothing to add yet</title></rect>`;
+            if (showLbl) segs += `<text x="${cx.toFixed(1)}" y="${(marginT + plotH - stubH - 4).toFixed(1)}" class="bar-kl" style="fill:var(--c-bar-label)" text-anchor="middle">0${s.partial ? '*' : ''}</text>`;
+        }
         if (s.total > 0 && showLbl) {
             segs += `<text x="${cx.toFixed(1)}" y="${(yCursor - 4).toFixed(1)}" class="bar-kl" style="fill:var(--c-bar-label)" text-anchor="middle">${fmt(Math.round(s.total / 1000))}${s.partial ? '*' : ''}</text>`;
         }
@@ -1828,10 +1834,11 @@ document.getElementById('anomalyOnly').addEventListener('change', applyFilters);
             <button type="button" class="bar-pop-close" aria-label="Close">&times;</button>
             <div class="bar-pop-title">${FULL[s.m - 1]} ${s.y}</div>
             <div class="bar-pop-sub">${s.daysLogged} of ${s.daysInMonth} days logged${s.partial ? ' (month not complete)' : ''}</div>
-            <div class="bar-pop-total">${fmt(s.total)} L total</div>
-            <div class="bar-pop-row"><span class="sw tanker"></span>Tanker <b>${pct(s.tankerL)}%</b> · ${fmt(s.tankerL)} L (${s.tankerLoads} loads)</div>
-            <div class="bar-pop-row"><span class="sw kwa"></span>KWA <b>${pct(s.kwaL)}%</b> · ${fmt(s.kwaL)} L</div>
-            <div class="bar-pop-row"><span class="sw rain"></span>Rainwater <b>${pct(s.rainL)}%</b> · ${fmt(s.rainL)} L</div>
+            <div class="bar-pop-total">${fmt(s.total)} L ${s.partial ? 'so far' : 'total'}</div>
+            <div class="bar-pop-row"><span class="sw tanker"></span>Tanker ${s.total > 0 ? `<b>${pct(s.tankerL)}%</b> · ` : ''}${fmt(s.tankerL)} L (${s.tankerLoads} loads)</div>
+            <div class="bar-pop-row"><span class="sw kwa"></span>KWA ${s.total > 0 ? `<b>${pct(s.kwaL)}%</b> · ` : ''}${fmt(s.kwaL)} L</div>
+            <div class="bar-pop-row"><span class="sw rain"></span>Rainwater ${s.total > 0 ? `<b>${pct(s.rainL)}%</b> · ` : ''}${fmt(s.rainL)} L</div>
+            ${s.tankersMissing ? `<div class="bar-pop-sub" style="margin-top:4px">Tanker count not entered yet for ${s.tankersMissing} day${s.tankersMissing > 1 ? 's' : ''}</div>` : ''}
             <button type="button" class="bar-pop-go">See daily chart →</button>`;
         card.appendChild(pop);
         // Place it above the bar, kept inside the chart card
